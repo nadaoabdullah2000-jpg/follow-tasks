@@ -7,6 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -730,11 +731,11 @@ function listenForComments(task) {
   );
   commentUnsubscribe = onSnapshot(commentsQuery, snapshot => {
     const comments = snapshot.docs.map(commentDoc => ({ id: commentDoc.id, ...commentDoc.data() }));
-    renderComments(comments);
+    renderComments(comments, task.id);
   }, error => showToast(`Could not load task notes: ${readableError(error)}`, true));
 }
 
-function renderComments(comments) {
+function renderComments(comments, taskId) {
   const list = $("comment-list");
   list.replaceChildren();
   $("comment-count").textContent = `${comments.length} ${comments.length === 1 ? "note" : "notes"}`;
@@ -748,15 +749,39 @@ function renderComments(comments) {
     author.textContent = comment.authorUid === currentUser.uid
       ? "You"
       : comment.kind === "feedback" ? "Manager" : "Team member";
+    const meta = document.createElement("span");
+    meta.className = "comment-note-meta";
     const time = document.createElement("time");
     time.textContent = formatTime(comment.createdAt);
-    header.append(author, time);
+    meta.append(time);
+    if (role === "manager") {
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "comment-delete";
+      deleteButton.textContent = "Delete";
+      deleteButton.setAttribute("aria-label", "Permanently delete this comment");
+      deleteButton.addEventListener("click", () => deleteComment(taskId, comment));
+      meta.append(deleteButton);
+    }
+    header.append(author, meta);
     const text = document.createElement("p");
     text.textContent = comment.text;
     item.append(header, text);
     list.append(item);
   });
   list.scrollTop = list.scrollHeight;
+}
+
+async function deleteComment(taskId, comment) {
+  if (role !== "manager") return;
+  if (!window.confirm("Permanently delete this comment? This cannot be undone.")) return;
+
+  try {
+    await deleteDoc(doc(db, "tasks", taskId, "comments", comment.id));
+    showToast("Comment deleted.");
+  } catch (error) {
+    showToast(`Could not delete the comment: ${readableError(error)}`, true);
+  }
 }
 
 async function submitComment() {

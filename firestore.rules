@@ -256,7 +256,10 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow get, list: if canReadTask(taskId);
         allow create: if canReadTask(taskId) && validComment(taskId);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isManager()
+          && exists(taskPath(taskId))
+          && canReadTask(taskId);
       }
     }
 

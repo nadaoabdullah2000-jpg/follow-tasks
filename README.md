@@ -6,6 +6,7 @@ A small weekly workspace for one team member and their manager. It uses Firebase
 
 - Separate employee and manager sign-ins; accounts are created by the workspace owner, not through public registration.
 - Weekly tasks with priority, deadline, status, progress notes, and manager feedback or approval.
+- Managers can permanently delete any comment after confirmation; task and week records remain.
 - Live task and comment updates, plus an in-app inbox with stored unread notices.
 - Weekly history and explicit carry-forward. Previous task records are never deleted.
 - Responsive installable web app with an offline-cached interface. Editing and syncing still require a network connection.

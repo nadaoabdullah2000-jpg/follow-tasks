@@ -645,6 +645,10 @@ a { color: inherit; }
 .comment-note.progress { border-left: 3px solid var(--primary); }
 .comment-note-head { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 9px; }
 .comment-note-head strong { color: var(--ink-soft); font-size: 10px; }
+.comment-note-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.comment-delete { padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; color: var(--red); font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+.comment-delete:hover { text-decoration: underline; }
+.comment-delete:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .comment-note p { margin: 5px 0 0; color: var(--ink-soft); font-size: 11px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .comments-empty { margin: 9px 0; color: var(--muted); font-size: 10px; }
 .comment-section textarea { min-height: 65px; font-size: 12px; }
