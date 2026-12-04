@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function memberPath(uid) {
+      return /databases/$(database)/documents/members/$(uid);
+    }
+
+    function taskPath(taskId) {
+      return /databases/$(database)/documents/tasks/$(taskId);
+    }
+
+    function commentPath(taskId, commentId) {
+      return /databases/$(database)/documents/tasks/$(taskId)/comments/$(commentId);
+    }
+
+    function isMember() {
+      return signedIn() && exists(memberPath(request.auth.uid));
+    }
+
+    function memberRole() {
+      return get(memberPath(request.auth.uid)).data.role;
+    }
+
+    function isEmployee() {
+      return isMember() && memberRole() == 'employee';
+    }
+
+    function isManager() {
+      return isMember() && memberRole() == 'manager';
+    }
+
+    function ownsTask(taskId) {
+      return isEmployee() && get(taskPath(taskId)).data.ownerUid == request.auth.uid;
+    }
+
+    function canReadTask(taskId) {
+      return isManager() || ownsTask(taskId);
+    }
+
+    function taskHasValidShape(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'description', 'priority', 'deadline',
+          'status', 'completionNote', 'reviewStatus', 'weekStart',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'description', 'priority', 'deadline',
+          'status', 'completionNote', 'reviewStatus', 'weekStart',
+          'carriedFrom', 'createdAt', 'updatedAt', 'reviewerUid', 'reviewedAt'
+        ])
+        && data.ownerUid is string
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 160
+        && data.description is string
+        && data.description.size() <= 4000
+        && data.priority in ['high', 'medium', 'low']
+        && data.deadline is string
+        && (
+          data.deadline == ''
+          || data.deadline.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        )
+        && data.status in ['not_started', 'in_progress', 'completed', 'blocked']
+        && data.completionNote is string
+        && data.completionNote.size() <= 2000
+        && data.reviewStatus in ['not_reviewed', 'approved', 'changes_requested']
+        && data.weekStart is string
+        && data.weekStart.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function validNewTask() {
+      return isEmployee()
+        && taskHasValidShape(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.reviewStatus == 'not_reviewed'
+        && !request.resource.data.keys().hasAny(['reviewerUid', 'reviewedAt'])
+        && (
+          !request.resource.data.keys().hasAny(['carriedFrom'])
+          || (
+            request.resource.data.carriedFrom is string
+            && request.resource.data.carriedFrom.size() <= 200
+          )
+        )
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    function employeeTaskUpdate() {
+      return isEmployee()
+        && resource.data.ownerUid == request.auth.uid
+        && taskHasValidShape(request.resource.data)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.weekStart == resource.data.weekStart
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'priority', 'deadline', 'status',
+          'completionNote', 'updatedAt', 'reviewStatus'
+        ])
+        && (
+          request.resource.data.reviewStatus == resource.data.reviewStatus
+          || (
+            resource.data.reviewStatus in ['approved', 'changes_requested']
+            && request.resource.data.reviewStatus == 'not_reviewed'
+          )
+        );
+    }
+
+    function managerTaskReview() {
+      return isManager()
+        && resource.data.status == 'completed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'reviewStatus', 'reviewerUid', 'reviewedAt'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAny(['reviewStatus'])
+        && request.resource.data.reviewStatus in ['approved', 'changes_requested']
+        && request.resource.data.reviewerUid == request.auth.uid
+        && request.resource.data.reviewedAt == request.time;
+    }
+
+    function validComment(taskId) {
+      return request.resource.data.keys().hasOnly(['authorUid', 'kind', 'text', 'createdAt'])
+        && request.resource.data.keys().hasAll(['authorUid', 'kind', 'text', 'createdAt'])
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt == request.time
+        && (
+          (
+            isEmployee()
+            && get(taskPath(taskId)).data.ownerUid == request.auth.uid
+            && request.resource.data.kind == 'progress'
+          )
+          || (isManager() && request.resource.data.kind == 'feedback')
+        );
+    }
+
+    function validNotificationShape() {
+      return request.resource.data.keys().hasAll([
+          'recipientUid', 'actorUid', 'type', 'taskId', 'taskTitle',
+          'weekStart', 'summary', 'readAt', 'createdAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'recipientUid', 'actorUid', 'type', 'taskId', 'taskTitle',
+          'weekStart', 'summary', 'readAt', 'createdAt', 'commentId'
+        ])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.recipientUid is string
+        && request.resource.data.taskId is string
+        && request.resource.data.taskTitle is string
+        && request.resource.data.taskTitle.size() <= 160
+        && request.resource.data.weekStart is string
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() <= 240
+        && request.resource.data.readAt == null
+        && request.resource.data.createdAt == request.time;
+    }
+
+    function matchingTaskAfter() {
+      return getAfter(taskPath(request.resource.data.taskId)).data.ownerUid
+          == (isEmployee() ? request.auth.uid : request.resource.data.recipientUid)
+        && getAfter(taskPath(request.resource.data.taskId)).data.title
+          == request.resource.data.taskTitle
+        && getAfter(taskPath(request.resource.data.taskId)).data.weekStart
+          == request.resource.data.weekStart;
+    }
+
+    function matchingCommentAfter() {
+      return request.resource.data.commentId is string
+        && getAfter(commentPath(
+          request.resource.data.taskId,
+          request.resource.data.commentId
+        )).data.authorUid == request.auth.uid
+        && getAfter(commentPath(
+          request.resource.data.taskId,
+          request.resource.data.commentId
+        )).data.kind == (isManager() ? 'feedback' : 'progress');
+    }
+
+    function taskCreatedAfter(taskId) {
+      return !exists(taskPath(taskId)) && existsAfter(taskPath(taskId));
+    }
+
+    function taskUpdatedAfter(taskId) {
+      return exists(taskPath(taskId))
+        && existsAfter(taskPath(taskId))
+        && getAfter(taskPath(taskId)).data.diff(get(taskPath(taskId)).data)
+          .affectedKeys().hasAny([
+            'title', 'description', 'priority', 'deadline', 'status',
+            'completionNote', 'reviewStatus', 'updatedAt'
+          ]);
+    }
+
+    function employeeNotification() {
+      return isEmployee()
+        && request.resource.data.type in ['task_created', 'task_updated', 'progress_note']
+        && get(memberPath(request.resource.data.recipientUid)).data.role == 'manager'
+        && matchingTaskAfter()
+        && (
+          (
+            request.resource.data.type == 'task_created'
+            && taskCreatedAfter(request.resource.data.taskId)
+          )
+          || (
+            request.resource.data.type == 'task_updated'
+            && taskUpdatedAfter(request.resource.data.taskId)
+          )
+          || (
+            request.resource.data.type == 'progress_note'
+            && matchingCommentAfter()
+          )
+        );
+    }
+
+    function managerNotification() {
+      return isManager()
+        && request.resource.data.type in ['manager_comment', 'task_reviewed']
+        && get(memberPath(request.resource.data.recipientUid)).data.role == 'employee'
+        && matchingTaskAfter()
+        && (
+          (
+            request.resource.data.type == 'manager_comment'
+            && matchingCommentAfter()
+          )
+          || (
+            request.resource.data.type == 'task_reviewed'
+            && getAfter(taskPath(request.resource.data.taskId)).data.diff(
+              get(taskPath(request.resource.data.taskId)).data
+            ).affectedKeys().hasAny(['reviewStatus'])
+            && getAfter(taskPath(request.resource.data.taskId)).data.reviewerUid == request.auth.uid
+            && getAfter(taskPath(request.resource.data.taskId)).data.reviewStatus
+              in ['approved', 'changes_requested']
+          )
+        );
+    }
+
+    match /members/{uid} {
+      allow get, list: if isMember();
+      allow create, update, delete: if false;
+    }
+
+    match /tasks/{taskId} {
+      allow get, list: if isManager()
+        || (isEmployee() && resource.data.ownerUid == request.auth.uid);
+      allow create: if validNewTask();
+      allow update: if employeeTaskUpdate() || managerTaskReview();
+      allow delete: if false;
+
+      match /comments/{commentId} {
+        allow get, list: if canReadTask(taskId);
+        allow create: if canReadTask(taskId) && validComment(taskId);
+        allow update, delete: if false;
+      }
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if isMember() && resource.data.recipientUid == request.auth.uid;
+      allow create: if isMember()
+        && validNotificationShape()
+        && (employeeNotification() || managerNotification());
+      allow update: if isMember()
+        && resource.data.recipientUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt'])
+        && request.resource.data.readAt == request.time;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

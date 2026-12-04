@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#262342">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="A lighter, livelier way to keep weekly work moving.">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./icon.svg">
+  <title>Follow Tasks — make the week count</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./firebase-config.js"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div class="page-wash" aria-hidden="true"></div>
+  <main class="auth-shell" id="auth-view">
+    <header class="brand-row">
+      <a class="brand" href="./" aria-label="Follow Tasks home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M7 16.5 13.2 22 25 9" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>follow<span class="brand-light">tasks</span></span>
+      </a>
+      <span class="brand-caption">Less status theatre. More actual progress.</span>
+    </header>
+
+    <section class="welcome-layout">
+      <div class="welcome-copy">
+        <p class="kicker"><span class="kicker-dot"></span> A better week starts here</p>
+        <h1>Make the week<br><span class="headline-highlight">count.</span></h1>
+        <p class="welcome-description">A clear place for the work, the wins, and the “still working on it” bits.</p>
+        <div class="welcome-note">
+          <span class="note-spark" aria-hidden="true">✦</span>
+          <span>Progress beats pretending everything is done.</span>
+        </div>
+      </div>
+
+      <section class="login-panel" aria-labelledby="login-title">
+        <div class="panel-topline"><span class="panel-dot"></span> Your private workspace</div>
+        <h2 id="login-title">Welcome back</h2>
+        <p class="panel-copy">Sign in to pick up where you left off.</p>
+        <form id="login-form" class="login-form">
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="username" placeholder="you@work.com" required>
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+          <button class="button button-primary login-button" type="submit">
+            <span>Sign in</span>
+            <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </form>
+        <p class="inline-status" id="auth-status" role="status" aria-live="polite"></p>
+        <p class="login-footnote">Accounts are invited by your workspace admin. No open sign-ups.</p>
+      </section>
+    </section>
+
+    <section class="setup-notice" id="setup-notice" hidden>
+      <strong>One quick setup step first.</strong>
+      <span>Add your Firebase web config to <code>firebase-config.js</code>, then deploy the Firestore rules. Setup steps are in <code>README.md</code>.</span>
+    </section>
+    <footer class="auth-footer"><span>Built for two people and one very manageable week.</span><span>Follow Tasks <span aria-hidden="true">✳</span> v1</span></footer>
+  </main>
+
+  <div class="app-shell" id="app-view" hidden>
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Follow Tasks home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none"><path d="M7 16.5 13.2 22 25 9" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>follow<span class="brand-light">tasks</span></span>
+      </a>
+      <div class="topbar-right">
+        <span class="week-stamp" id="top-week"></span>
+        <button class="icon-button notification-button" id="notification-toggle" type="button" aria-label="Notifications" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="notification-badge" id="notification-badge" hidden></span>
+        </button>
+        <div class="profile-chip">
+          <span class="avatar" id="avatar-initials">FT</span>
+          <span class="profile-copy"><strong id="profile-name">Your workspace</strong><small id="profile-role">Member</small></span>
+        </div>
+        <button class="sign-out" id="sign-out" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="notification-popover" id="notification-popover" hidden>
+      <div class="popover-heading"><strong>Inbox</strong><button class="text-button" id="mark-all-read" type="button">Mark all read</button></div>
+      <div id="notification-list" class="notification-list"></div>
+      <p class="notification-empty" id="notification-empty">Nothing new. Suspiciously peaceful.</p>
+    </div>
+
+    <div class="dashboard-grid">
+      <aside class="left-rail">
+        <section class="week-picker-card">
+          <p class="rail-label">YOUR WORK WEEK</p>
+          <label class="visually-hidden" for="week-select">Choose a week</label>
+          <select id="week-select" aria-label="Choose a week"></select>
+          <div class="week-switcher">
+            <button type="button" id="week-previous" class="round-control" aria-label="Previous week">‹</button>
+            <button type="button" id="week-next" class="round-control" aria-label="Next week">›</button>
+          </div>
+          <p class="week-help" id="week-help"></p>
+        </section>
+
+        <nav class="workspace-nav" aria-label="Workspace">
+          <p class="rail-label">WORKSPACE</p>
+          <button class="nav-item active" id="nav-main" type="button">
+            <span class="nav-icon" aria-hidden="true">◈</span>
+            <span id="nav-main-label">My Tasks</span>
+            <span class="nav-count" id="nav-task-count">0</span>
+          </button>
+          <div class="nav-note" id="nav-note"></div>
+        </nav>
+
+        <div class="rail-bottom">
+          <div class="tiny-orbit" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p id="rail-quip">Small steps. Fewer dramatic Monday mornings.</p>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <section class="page-heading">
+          <div>
+            <p class="kicker"><span class="kicker-dot"></span><span id="view-kicker">YOUR WEEK, AT A GLANCE</span></p>
+            <h1 id="dashboard-title">My Tasks</h1>
+            <p class="heading-subtitle" id="dashboard-subtitle">A plan is just a to-do list with better PR.</p>
+          </div>
+          <div class="heading-actions">
+            <button class="button button-secondary" id="carry-forward" type="button" hidden>
+              <span aria-hidden="true">↗</span> Bring open tasks forward
+            </button>
+            <button class="button button-primary" id="add-task" type="button" hidden>
+              <span aria-hidden="true">＋</span> Add a task
+            </button>
+          </div>
+        </section>
+
+        <section class="weekly-progress-card" aria-labelledby="progress-heading">
+          <div class="progress-copy">
+            <div class="progress-title-row">
+              <h2 id="progress-heading">The week so far</h2>
+              <span class="progress-percent" id="progress-percent">0%</span>
+            </div>
+            <p id="progress-message">Every checked box is a tiny parade.</p>
+            <div class="progress-track" role="progressbar" aria-label="Weekly task completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progress-track">
+              <div class="progress-fill" id="progress-fill"><span class="progress-runner" aria-hidden="true"></span></div>
+            </div>
+            <div class="progress-legend"><span><i class="legend-done"></i>Completed</span><span><i class="legend-open"></i>Still in play</span></div>
+          </div>
+          <div class="progress-sticker" aria-hidden="true"><span id="sticker-emoji">✦</span><small id="sticker-copy">good<br>momentum</small></div>
+          <div class="confetti-layer" id="confetti-layer" aria-hidden="true"></div>
+        </section>
+
+        <section class="summary-strip" aria-label="Weekly task summary">
+          <div class="summary-item"><span class="summary-mark mark-done"></span><div><strong id="summary-completed">0</strong><small>Completed</small></div></div>
+          <div class="summary-item"><span class="summary-mark mark-progress"></span><div><strong id="summary-progress">0</strong><small>In progress</small></div></div>
+          <div class="summary-item"><span class="summary-mark mark-pending"></span><div><strong id="summary-pending">0</strong><small>Not started</small></div></div>
+          <div class="summary-item"><span class="summary-mark mark-blocked"></span><div><strong id="summary-blocked">0</strong><small>Blocked</small></div></div>
+        </section>
+
+        <section class="task-section" aria-labelledby="task-list-heading">
+          <div class="section-heading">
+            <div>
+              <h2 id="task-list-heading">This week’s work</h2>
+              <p id="task-list-caption">The important bits, minus the spreadsheet archaeology.</p>
+            </div>
+            <span class="task-total" id="task-total">0 tasks</span>
+          </div>
+          <div class="task-list" id="task-list" aria-live="polite"></div>
+          <div class="empty-state" id="empty-state" hidden>
+            <span class="empty-illustration" aria-hidden="true">✳</span>
+            <h3 id="empty-title">A suspiciously clear week.</h3>
+            <p id="empty-copy">Add the first task and give future-you a head start.</p>
+          </div>
+        </section>
+      </main>
+
+      <aside class="right-rail">
+        <section class="insight-card">
+          <div class="insight-icon" aria-hidden="true">☀</div>
+          <p class="rail-label">WEEKLY NOTE</p>
+          <h2 id="weekly-note-title">Keep the list human-sized.</h2>
+          <p id="weekly-note-copy">A good week is made of clear next steps, not heroic all-nighters.</p>
+        </section>
+
+        <section class="focus-card">
+          <div class="focus-card-heading"><h2>Due dates</h2><span aria-hidden="true">↗</span></div>
+          <div id="deadline-list" class="deadline-list"></div>
+          <p class="deadline-empty" id="deadline-empty">No deadlines breathing down your neck.</p>
+        </section>
+
+        <section class="review-card" id="review-card" hidden>
+          <div class="focus-card-heading"><h2>Needs a look</h2><span class="review-count" id="review-count">0</span></div>
+          <p>Completed tasks waiting for your manager’s stamp of approval.</p>
+          <button class="text-button" id="show-review" type="button">Review completed work <span aria-hidden="true">→</span></button>
+        </section>
+      </aside>
+    </div>
+
+    <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+  </div>
+
+  <dialog class="task-dialog" id="task-dialog" aria-labelledby="dialog-title">
+    <form id="task-form" class="dialog-form">
+      <header class="dialog-header">
+        <div><p class="rail-label" id="dialog-eyebrow">TASK DETAILS</p><h2 id="dialog-title">A new task</h2></div>
+        <button class="icon-button close-dialog" type="button" id="close-dialog" aria-label="Close dialog">×</button>
+      </header>
+      <div class="dialog-fields" id="task-fields">
+        <label class="field-full" for="task-title">Task title<input id="task-title" maxlength="160" required placeholder="What needs to happen?"></label>
+        <label class="field-full" for="task-description">Details<textarea id="task-description" maxlength="4000" rows="3" placeholder="Add context, links, or the one detail future-you will forget."></textarea></label>
+        <label for="task-priority">Priority<select id="task-priority"><option value="medium">Medium</option><option value="high">High</option><option value="low">Low</option></select></label>
+        <label for="task-deadline">Deadline<input id="task-deadline" type="date"></label>
+        <label for="task-status">Status<select id="task-status"><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="blocked">Blocked</option></select></label>
+        <label class="field-full" for="task-completion-note">Progress / completion note<textarea id="task-completion-note" maxlength="2000" rows="3" placeholder="What moved forward? What’s still pending?"></textarea></label>
+      </div>
+      <div class="review-banner" id="review-banner" hidden></div>
+      <div class="comment-section">
+        <div class="comment-heading"><h3>Progress & feedback</h3><span id="comment-count">0 notes</span></div>
+        <div class="comment-list" id="comment-list"></div>
+        <p class="comments-empty" id="comments-empty">No notes yet. The comment box is feeling lonely.</p>
+        <label class="visually-hidden" for="comment-input">Write a progress note or feedback</label>
+        <textarea id="comment-input" rows="2" maxlength="2000" placeholder="Add a note or helpful feedback…"></textarea>
+        <button class="button button-secondary comment-submit" id="submit-comment" type="button">Add note</button>
+      </div>
+      <footer class="dialog-actions">
+        <button class="button button-quiet" id="delete-task" type="button" hidden>Delete task</button>
+        <div class="review-actions" id="review-actions" hidden>
+          <button class="button button-secondary" id="request-changes" type="button">Request changes</button>
+          <button class="button button-primary" id="approve-task" type="button">Approve task</button>
+        </div>
+        <button class="button button-primary" id="save-task" type="submit">Save task</button>
+      </footer>
+    </form>
+  </dialog>
+</body>
+</html>

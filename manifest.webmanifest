@@ -1,0 +1,19 @@
+{
+  "name": "Follow Tasks",
+  "short_name": "Follow Tasks",
+  "description": "A lighter, livelier way to keep weekly work moving.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f6fc",
+  "theme_color": "#262342",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
