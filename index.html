@@ -90,6 +90,13 @@
 
     <div class="notification-popover" id="notification-popover" hidden>
       <div class="popover-heading"><strong>Inbox</strong><button class="text-button" id="mark-all-read" type="button">Mark all read</button></div>
+      <div class="phone-alerts" id="phone-alerts" hidden>
+        <div class="phone-alerts-copy">
+          <strong>Phone alerts</strong>
+          <span id="phone-alerts-status" aria-live="polite"></span>
+        </div>
+        <button class="text-button" id="phone-alerts-toggle" type="button">Enable on this phone</button>
+      </div>
       <div id="notification-list" class="notification-list"></div>
       <p class="notification-empty" id="notification-empty">Nothing new. Suspiciously peaceful.</p>
     </div>
@@ -169,7 +176,10 @@
               <h2 id="task-list-heading">This week’s work</h2>
               <p id="task-list-caption">The important bits, minus the spreadsheet archaeology.</p>
             </div>
-            <span class="task-total" id="task-total">0 tasks</span>
+            <div class="task-list-actions">
+              <button class="text-button" id="show-all-tasks" type="button" hidden>Show all tasks</button>
+              <span class="task-total" id="task-total">0 tasks</span>
+            </div>
           </div>
           <div class="task-list" id="task-list" aria-live="polite"></div>
           <div class="empty-state" id="empty-state" hidden>

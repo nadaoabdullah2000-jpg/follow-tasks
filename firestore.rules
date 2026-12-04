@@ -244,6 +244,18 @@ service cloud.firestore {
     match /members/{uid} {
       allow get, list: if isMember();
       allow create, update, delete: if false;
+
+      match /devices/{deviceId} {
+        allow create, update: if isManager()
+          && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['fid', 'updatedAt'])
+          && request.resource.data.keys().hasAll(['fid', 'updatedAt'])
+          && request.resource.data.fid is string
+          && request.resource.data.fid.size() > 0
+          && request.resource.data.fid.size() <= 128
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isManager() && request.auth.uid == uid;
+      }
     }
 
     match /tasks/{taskId} {

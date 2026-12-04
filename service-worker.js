@@ -1,4 +1,25 @@
-const CACHE_NAME = "follow-tasks-shell-v1";
+importScripts(
+  "https://www.gstatic.com/firebasejs/13.4.0/firebase-app-compat.js",
+  "https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging-compat.js",
+  "./firebase-config.js"
+);
+
+firebase.initializeApp(self.FOLLOW_TASKS_CONFIG.firebase);
+try {
+  firebase.messaging().onBackgroundMessage(payload => {
+    const data = payload.data || {};
+    return self.registration.showNotification(data.title || "New task added", {
+      body: data.body || "A new task was added to Follow Tasks.",
+      icon: "./icon.svg",
+      badge: "./icon.svg",
+      tag: data.taskId ? `task-${data.taskId}` : "follow-tasks-update"
+    });
+  });
+} catch (error) {
+  console.warn("Phone push notifications could not be initialized:", error);
+}
+
+const CACHE_NAME = "follow-tasks-shell-v2";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -43,4 +64,18 @@ self.addEventListener("fetch", event => {
     }
     return response;
   }).catch(() => caches.match(request)));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const client of windows) {
+      if (new URL(client.url).origin === self.location.origin) {
+        await client.focus();
+        return;
+      }
+    }
+    await self.clients.openWindow(new URL("./", self.location.href).href);
+  })());
 });

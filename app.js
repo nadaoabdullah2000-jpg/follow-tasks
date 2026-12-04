@@ -16,10 +16,18 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  getMessaging,
+  isSupported,
+  onRegistered,
+  register,
+  unregister
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js";
 import {
   carryForwardTask,
   formatWeek,
@@ -32,7 +40,9 @@ import {
 } from "./domain.js";
 
 const $ = id => document.getElementById(id);
-const config = globalThis.FOLLOW_TASKS_CONFIG?.firebase || {};
+const appSettings = globalThis.FOLLOW_TASKS_CONFIG || {};
+const config = appSettings.firebase || {};
+const vapidKey = appSettings.vapidKey || "";
 const placeholderConfig = ["apiKey", "authDomain", "projectId", "appId"].some(key =>
   !config[key] || config[key].startsWith("YOUR_")
 );
@@ -46,6 +56,7 @@ const locale = navigator.language || "en";
 
 let auth;
 let db;
+let firebaseApp;
 let currentUser = null;
 let member = null;
 let role = null;
@@ -62,6 +73,8 @@ let notificationUnsubscribe = null;
 let commentUnsubscribe = null;
 let selectedTask = null;
 let toastSequence = 0;
+let pushEnabled = false;
+let serviceWorkerRegistrationPromise = Promise.resolve(null);
 
 const statusNames = {
   not_started: "Not started",
@@ -111,7 +124,7 @@ if (!configIsReady()) {
   loginForm.querySelectorAll("input, button").forEach(control => { control.disabled = true; });
   showAuthMessage("Firebase setup is needed before anyone can sign in.", false);
 } else {
-  const firebaseApp = initializeApp(config);
+  firebaseApp = initializeApp(config);
   auth = getAuth(firebaseApp);
   db = getFirestore(firebaseApp);
   onAuthStateChanged(auth, user => {
@@ -127,8 +140,9 @@ if (!configIsReady()) {
 }
 
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
-  navigator.serviceWorker.register("./service-worker.js").catch(error => {
+  serviceWorkerRegistrationPromise = navigator.serviceWorker.register("./service-worker.js").catch(error => {
     console.warn("Offline app shell could not be cached:", error);
+    return null;
   });
 }
 
@@ -224,6 +238,8 @@ async function enterWorkspace(user) {
   $("review-card").hidden = role !== "manager";
   $("carry-forward").hidden = role !== "employee";
   $("nav-main").classList.add("active");
+  pushEnabled = false;
+  renderPhoneAlerts();
 
   try {
     const membersSnapshot = await getDocs(collection(db, "members"));
@@ -239,6 +255,7 @@ async function enterWorkspace(user) {
   listenForTasks();
   listenForNotifications();
   renderDashboard();
+  refreshPhoneAlerts();
 }
 
 function initials(name) {
@@ -341,6 +358,7 @@ function renderDashboard() {
   const currentLabel = activeWeek === currentWeek ? "This week’s work" : `Week of ${formatWeek(activeWeek, locale)}`;
 
   $("task-list-heading").textContent = reviewOnly ? "Waiting for a review" : currentLabel;
+  $("show-all-tasks").hidden = !reviewOnly;
   $("task-total").textContent = `${weekTasks.length} ${weekTasks.length === 1 ? "task" : "tasks"}`;
   $("nav-task-count").textContent = String(weekTasks.length);
   $("summary-completed").textContent = String(summary.completed);
@@ -515,6 +533,163 @@ function renderNotifications() {
     button.addEventListener("click", () => handleNotification(notification));
     list.append(button);
   });
+}
+
+function phoneAlertPreferenceKey(uid) {
+  return `follow-tasks:phone-alerts:${uid}`;
+}
+
+function phoneAlertDeviceKey(uid) {
+  return `follow-tasks:phone-alert-device:${uid}`;
+}
+
+function isIosHomeScreenRequired() {
+  const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const isStandalone = navigator.standalone === true
+    || window.matchMedia("(display-mode: standalone)").matches;
+  return isIos && !isStandalone;
+}
+
+function renderPhoneAlerts() {
+  const controls = $("phone-alerts");
+  const button = $("phone-alerts-toggle");
+  const status = $("phone-alerts-status");
+  controls.hidden = role !== "manager";
+  if (role !== "manager") return;
+
+  button.hidden = false;
+  button.disabled = false;
+  if (!("Notification" in window) || !("PushManager" in window) || !("serviceWorker" in navigator)) {
+    status.textContent = "Phone alerts aren't supported in this browser.";
+    button.hidden = true;
+  } else if (isIosHomeScreenRequired()) {
+    status.textContent = "On iPhone, add Follow Tasks to your Home Screen first.";
+    button.hidden = true;
+  } else if (!vapidKey || vapidKey.startsWith("YOUR_")) {
+    status.textContent = "Phone alerts need the Firebase Web Push key to be configured.";
+    button.disabled = true;
+    button.textContent = "Not set up yet";
+  } else if (Notification.permission === "denied") {
+    status.textContent = "Notifications are blocked in this browser's settings.";
+    button.disabled = true;
+    button.textContent = "Blocked";
+  } else if (pushEnabled) {
+    status.textContent = "New-task alerts are enabled on this phone.";
+    button.textContent = "Turn off on this phone";
+  } else if (
+    currentUser
+    && localStorage.getItem(phoneAlertPreferenceKey(currentUser.uid)) === "enabled"
+  ) {
+    status.textContent = "Connecting this phone to task alerts…";
+    button.disabled = true;
+    button.textContent = "Connecting…";
+  } else {
+    status.textContent = "Get an alert here when a new task is added.";
+    button.textContent = "Enable on this phone";
+  }
+}
+
+async function hashPushToken(token) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function registerPhonePush() {
+  if (!currentUser || role !== "manager") throw new Error("Sign in as the manager to enable phone alerts.");
+  if (!vapidKey || vapidKey.startsWith("YOUR_")) throw new Error("The Firebase Web Push key has not been configured.");
+  if (!await isSupported()) throw new Error("This browser doesn't support Firebase phone alerts.");
+
+  const serviceWorkerRegistration = await serviceWorkerRegistrationPromise;
+  if (!serviceWorkerRegistration) throw new Error("The app service worker isn't ready. Reload the page and try again.");
+
+  const messaging = getMessaging(firebaseApp);
+  const fid = await new Promise((resolve, reject) => {
+    const unsubscribe = onRegistered(messaging, installationId => {
+      unsubscribe();
+      resolve(installationId);
+    });
+    register(messaging, {
+      vapidKey,
+      serviceWorkerRegistration
+    }).catch(error => {
+      unsubscribe();
+      reject(error);
+    });
+  });
+  if (!fid) throw new Error("Firebase did not return a phone installation ID.");
+
+  const deviceId = await hashPushToken(fid);
+  const deviceRef = doc(db, "members", currentUser.uid, "devices", deviceId);
+  const previousDeviceId = localStorage.getItem(phoneAlertDeviceKey(currentUser.uid));
+  await setDoc(deviceRef, { fid, updatedAt: serverTimestamp() });
+  localStorage.setItem(phoneAlertDeviceKey(currentUser.uid), deviceId);
+  localStorage.setItem(phoneAlertPreferenceKey(currentUser.uid), "enabled");
+  if (previousDeviceId && previousDeviceId !== deviceId) {
+    await deleteDoc(doc(db, "members", currentUser.uid, "devices", previousDeviceId));
+  }
+  pushEnabled = true;
+}
+
+async function refreshPhoneAlerts() {
+  if (
+    role !== "manager"
+    || !currentUser
+    || !vapidKey
+    || !("Notification" in window)
+    || Notification.permission !== "granted"
+    || localStorage.getItem(phoneAlertPreferenceKey(currentUser.uid)) !== "enabled"
+  ) {
+    return;
+  }
+  try {
+    await registerPhonePush();
+  } catch (error) {
+    showToast(`Could not reconnect phone alerts: ${readableError(error)}`, true);
+  } finally {
+    renderPhoneAlerts();
+  }
+}
+
+async function togglePhoneAlerts() {
+  const button = $("phone-alerts-toggle");
+  button.disabled = true;
+  try {
+    if (pushEnabled) {
+      const deviceId = localStorage.getItem(phoneAlertDeviceKey(currentUser.uid));
+      if (deviceId) {
+        await deleteDoc(doc(db, "members", currentUser.uid, "devices", deviceId));
+      }
+      localStorage.removeItem(phoneAlertDeviceKey(currentUser.uid));
+      localStorage.setItem(phoneAlertPreferenceKey(currentUser.uid), "disabled");
+      pushEnabled = false;
+      if (await isSupported()) await unregister(getMessaging(firebaseApp));
+      showToast("Phone alerts are off on this device.");
+      return;
+    }
+
+    if (!vapidKey || vapidKey.startsWith("YOUR_")) {
+      throw new Error("The Firebase Web Push key has not been configured yet.");
+    }
+    if (!await isSupported()) throw new Error("This browser doesn't support Firebase phone alerts.");
+    if (Notification.permission === "denied") {
+      throw new Error("Allow notifications for Follow Tasks in this browser's settings first.");
+    }
+    if (Notification.permission !== "granted") {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        showToast("Phone alerts were not enabled because permission wasn't granted.", true);
+        return;
+      }
+    }
+
+    await registerPhonePush();
+    showToast("Phone alerts are on for this device.");
+  } catch (error) {
+    showToast(`Could not update phone alerts: ${readableError(error)}`, true);
+  } finally {
+    button.disabled = false;
+    renderPhoneAlerts();
+  }
 }
 
 async function handleNotification(notification) {
@@ -945,11 +1120,16 @@ $("show-review").addEventListener("click", () => {
   renderDashboard();
   $("task-list-heading").textContent = "Waiting for a review";
 });
+$("show-all-tasks").addEventListener("click", () => {
+  reviewOnly = false;
+  renderDashboard();
+});
 $("notification-toggle").addEventListener("click", () => {
   const popover = $("notification-popover");
   popover.hidden = !popover.hidden;
   $("notification-toggle").setAttribute("aria-expanded", String(!popover.hidden));
 });
+$("phone-alerts-toggle").addEventListener("click", togglePhoneAlerts);
 $("mark-all-read").addEventListener("click", markAllRead);
 document.addEventListener("click", event => {
   if (!$("notification-popover").hidden &&

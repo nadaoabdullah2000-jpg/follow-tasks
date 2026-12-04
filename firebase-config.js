@@ -1,4 +1,5 @@
 globalThis.FOLLOW_TASKS_CONFIG = {
+  vapidKey: "",
   firebase: {
     apiKey: "AIzaSyD1L8jWvcDCELl29_9M2dRr9zlJTYOb-xY",
     authDomain: "spark-c7a47.firebaseapp.com",
